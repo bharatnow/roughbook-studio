@@ -485,7 +485,7 @@ export function createLocalServer(options: LocalServerOptions): http.Server {
       sendJson(response, 401, { error: 'UNAUTHORIZED' });
       return true;
     }
-    let file: string | null = null;
+    let file: string | null;
     try {
       file = full
         ? studio.stillPictureFile(

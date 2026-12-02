@@ -77,7 +77,7 @@ async function askUntil(
   shows: (html: string) => boolean
 ): Promise<{ status: number | null; html: string; shown: boolean }> {
   const deadline = tools.now() + timeoutMs;
-  let last: { status: number | null; html: string } = { status: null, html: '' };
+  let last: { status: number | null; html: string };
   for (;;) {
     try {
       const response = await tools.fetch(url, {

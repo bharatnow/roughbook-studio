@@ -64,7 +64,7 @@ export async function withLock<T>(
       if (Date.now() - started > waitMs) {
         // A folder that is truly not writable says so, rather than blaming another process.
         if (code !== 'EEXIST') throw error;
-        throw new Error(`Another Roughbook process holds ${lock}.`);
+        throw new Error(`Another Roughbook process holds ${lock}.`, { cause: error });
       }
       await new Promise(resolve => setTimeout(resolve, 25));
     }

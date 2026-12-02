@@ -239,7 +239,8 @@ export const map: Command = {
     } catch (error) {
       if (!(error instanceof MapFormatError)) throw error;
       throw new Error(
-        `${error.message} Fix the header, or move the file away and run roughbook map to write it again.`
+        `${error.message} Fix the header, or move the file away and run roughbook map to write it again.`,
+        { cause: error }
       );
     }
     if (result) await recordMapRan(context, result, open !== null);

@@ -48,7 +48,9 @@ export function requireMap(repoRoot: string): RepoMap {
     if (read) return read.map;
   } catch (error) {
     if (error instanceof MapFormatError) {
-      throw new Error(`${error.message} Fix the header, or run roughbook map to write it again.`);
+      throw new Error(`${error.message} Fix the header, or run roughbook map to write it again.`, {
+        cause: error
+      });
     }
     throw error;
   }

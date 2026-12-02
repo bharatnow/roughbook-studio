@@ -2682,7 +2682,7 @@ export class LocalStudio {
   }
 
   private async requireRun(runId: string): Promise<RunRecord> {
-    let run: RunRecord | null = null;
+    let run: RunRecord | null;
     try {
       run = await readRun(this.repoRoot, runId);
     } catch {

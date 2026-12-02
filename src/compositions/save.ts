@@ -287,10 +287,10 @@ export async function deleteComposition(
     await api.deleteComposition(link.orgId, link.project, page, id);
   } catch (error) {
     if (error instanceof ApiError && error.code === 'COMPOSITION_HAS_CHILDREN') {
-      throw new Error(VERSION_HAS_CHILDREN);
+      throw new Error(VERSION_HAS_CHILDREN, { cause: error });
     }
     if (error instanceof ApiError && error.code === 'COMPOSITION_PROMOTED') {
-      throw new Error(VERSION_PROMOTED);
+      throw new Error(VERSION_PROMOTED, { cause: error });
     }
     // Gone from the backend already: its folder goes too, or the next save's number would find it.
     if (!(error instanceof ApiError && error.code === 'COMPOSITION_NOT_FOUND')) throw error;

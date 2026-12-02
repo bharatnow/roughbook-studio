@@ -88,7 +88,7 @@ export async function writeTreatments(
     return;
   }
   const text = `${treatments.css.replace(/\r\n?/g, '\n').trimEnd()}\n`;
-  let current: string | null = null;
+  let current: string | null;
   try {
     current = fs.readFileSync(file, 'utf8');
   } catch {

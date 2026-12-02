@@ -434,7 +434,7 @@ export async function runDoctor(repoRoot: string, options: DoctorOptions): Promi
       tools.probe({ url: target, overlays: environment.overlays, timeoutMs: previewMs, expect });
     const showing = async (needle: string) => {
       const deadline = tools.now() + previewMs;
-      let last: Awaited<ReturnType<typeof ask>> = null;
+      let last: Awaited<ReturnType<typeof ask>>;
       let probe: Awaited<ReturnType<typeof probeAt>> | null = null;
       for (;;) {
         last = await ask(tools, url(GOOD), previewMs);

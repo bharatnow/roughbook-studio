@@ -698,7 +698,7 @@ export function studioTools(context: CommandContext, options: { devUrl: string }
         return await copy(asset);
       } catch (error) {
         if (error instanceof ApiError || error instanceof OfflineError) {
-          throw new Error(`${describeError(error)} Carry on without it.`);
+          throw new Error(`${describeError(error)} Carry on without it.`, { cause: error });
         }
         throw error;
       }
