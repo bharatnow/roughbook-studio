@@ -10,12 +10,24 @@ export type HeadlessResult = {
   /** Why it failed, in one line, when it did. */
   error: string | null;
   usage: UsageReport | null;
+  /** Stopped at the time limit, never by itself or by the designer. */
+  timedOut?: true;
 };
+
+/** The longest an unattended run may take (ROUGHBOOK-HARNESS-PLAN.md, H7): 20 minutes. */
+export const HEADLESS_LIMIT_MS = 20 * 60_000;
+
+/** Why a run stopped at the limit, as the designer and the record read it. */
+export function timedOutWords(limitMs: number): string {
+  const minutes = Math.round(limitMs / 60_000);
+  return `Stopped after ${minutes} minute${minutes === 1 ? '' : 's'}: an unattended run may take no longer.`;
+}
 
 /**
  * Runs an agent unattended: never through a shell, every argument separate. Each line of its
  * output is parsed by the adapter into events for the local UI and, at the end, token counts.
- * Aborting stops the process, and then kills it if it lingers.
+ * Aborting stops the process, and then kills it if it lingers; so does reaching the time limit
+ * (20 minutes unless `limitMs` says), which ends the run as failed.
  */
 export function runHeadless(
   adapter: TerminalAdapter,
@@ -26,6 +38,8 @@ export function runHeadless(
     signal?: AbortSignal;
     onEvent?: (event: AgentEvent) => void;
     onOutput?: (line: string) => void;
+    /** The time limit, in ms; HEADLESS_LIMIT_MS when left out. */
+    limitMs?: number;
   }
 ): Promise<HeadlessResult> {
   return new Promise(resolve => {
@@ -51,16 +65,24 @@ export function runHeadless(
       }, 5000).unref();
     };
     options.signal?.addEventListener('abort', abort, { once: true });
+    const limitMs = options.limitMs ?? HEADLESS_LIMIT_MS;
+    let timedOut = false;
+    const limit = setTimeout(() => {
+      timedOut = true;
+      abort();
+    }, limitMs);
+    limit.unref();
 
-    child.on('error', error =>
+    child.on('error', error => {
+      clearTimeout(limit);
       finish({
         ok: false,
         exitCode: null,
         cancelled: false,
         error: `${adapter.name} could not be started: ${error.message}`,
         usage
-      })
-    );
+      });
+    });
     createInterface({ input: child.stdout }).on('line', line => {
       options.onOutput?.(line);
       const parsed = adapter.parseLine(line);
@@ -76,19 +98,23 @@ export function runHeadless(
     });
     child.stderr.on('data', () => {});
     child.on('close', code => {
+      clearTimeout(limit);
       options.signal?.removeEventListener('abort', abort);
-      const cancelled = options.signal?.aborted ?? false;
-      const ok = !cancelled && code === 0 && !reportedFailure;
+      const cancelled = !timedOut && (options.signal?.aborted ?? false);
+      const ok = !cancelled && !timedOut && code === 0 && !reportedFailure;
       finish({
         ok,
         exitCode: code,
         cancelled,
         error: ok
           ? null
-          : cancelled
-            ? 'Cancelled.'
-            : (reportedFailure ?? `${adapter.name} exited with code ${code}.`),
-        usage
+          : timedOut
+            ? timedOutWords(limitMs)
+            : cancelled
+              ? 'Cancelled.'
+              : (reportedFailure ?? `${adapter.name} exited with code ${code}.`),
+        usage,
+        ...(timedOut ? { timedOut: true as const } : {})
       });
     });
 

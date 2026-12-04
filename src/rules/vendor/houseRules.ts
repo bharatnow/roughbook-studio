@@ -1,13 +1,34 @@
 // Copied from roughbook-backend by scripts/sync-rules.mjs; do not edit (src/utils/rules/houseRules.ts).
 // Checked by the backend under its own compiler options, so not by the studio here:
 // @ts-nocheck
-// The house rules as data (ROUGHBOOK-STUDIO-POWER-PLAN.md, SP1, rules 1-3 and decisions 1-2):
+// Shaped by: ROUGHBOOK-STUDIO-POWER-PLAN.md (SP1), ROUGHBOOK-CLARITY-PLAN.md (C3),
+//   ROUGHBOOK-SETUP-PLAN.md (O3, O4).
+// The house rules as data:
 // every rule Roughbook holds a run to is a floor, which protects people and is never lifted, or a
 // default, which stops the model's drift when the maker says nothing and lifts when the maker's
 // own words ask for it. Lifting is decided here, by code, from the maker's fields; the model is
 // told the result and never decides it. Prompts (baselineRules, look, firstScreen, skeletons,
 // promptCompiler), checks (checks.ts) and the critic (lookCritic.ts) read these tags.
 import { MODEL_TELLS } from './modelTells.js';
+// Every rule's words live in the rules registry.
+import {
+  ASKED_FOR,
+  CRITIC_TELL_TEXT,
+  DEFAULT_MOTION_CAP,
+  DEFAULT_NO_FULL_HEIGHT,
+  DEFAULT_NO_LOAD_MOTION,
+  DEFAULT_SKELETON,
+  DEFAULT_THREE,
+  DEFAULT_TYPE_CAP,
+  DEFAULT_WORKING_PRODUCT,
+  FLOOR_CONTRAST,
+  FLOOR_KEYBOARD,
+  FLOOR_NOTHING_HIDDEN,
+  FLOOR_PHONE,
+  FLOOR_REDUCED_MOTION,
+  FLOOR_SANDBOX
+} from './registrySketch.js';
+import { clipWithEllipsis, oneLine } from './lines.js';
 
 export type HouseRuleKind = 'floor' | 'default';
 
@@ -25,45 +46,21 @@ export type HouseRule = {
 /** A default the maker's words lifted: which, by what phrase, and from which of their fields. */
 export type Lift = { id: string; phrase: string; from: string };
 
-/** What an iteration records of the house rules (SP1): the defaults it kept and those lifted. */
+/** What an iteration records of the house rules: the defaults it kept and those lifted. */
 export type HouseRecord = { used: string[]; lifted: Lift[] };
 
-// --- floors (plan rule 2) ---------------------------------------------------------------------
+// --- floors ---------------------------------------------------------------------
 
 export const FLOORS: HouseRule[] = [
-  {
-    id: 'sandbox',
-    kind: 'floor',
-    text: 'A sketch runs only in its sandbox: it loads nothing from another site at run time and reads no secret, key or token.'
-  },
-  {
-    id: 'phone-390',
-    kind: 'floor',
-    text: 'At 390 px nothing scrolls sideways, the main action is reachable, and fields are 16 px or more.'
-  },
-  {
-    id: 'reduced-motion',
-    kind: 'floor',
-    text: 'Every animation has a reduced-motion version, and every translucent surface has an opaque one.'
-  },
-  {
-    id: 'contrast',
-    kind: 'floor',
-    text: 'Text a person must read meets contrast against what is really behind it.'
-  },
-  {
-    id: 'nothing-hidden',
-    kind: 'floor',
-    text: 'Nothing a person must read starts hidden: it is readable with no animation run.'
-  },
-  {
-    id: 'keyboard-focus',
-    kind: 'floor',
-    text: 'Every control works by keyboard, with a visible focus ring.'
-  }
+  { id: 'sandbox', kind: 'floor', text: FLOOR_SANDBOX['sketch.rules'] },
+  { id: 'phone-390', kind: 'floor', text: FLOOR_PHONE['sketch.rules'] },
+  { id: 'reduced-motion', kind: 'floor', text: FLOOR_REDUCED_MOTION['sketch.rules'] },
+  { id: 'contrast', kind: 'floor', text: FLOOR_CONTRAST['sketch.rules'] },
+  { id: 'nothing-hidden', kind: 'floor', text: FLOOR_NOTHING_HIDDEN['sketch.rules'] },
+  { id: 'keyboard-focus', kind: 'floor', text: FLOOR_KEYBOARD['sketch.rules'] }
 ];
 
-// --- defaults (plan rule 1, decisions 1 and 2) ------------------------------------------------
+// --- defaults ------------------------------------------------
 
 const FULL_HEIGHT =
   /\bfull[- ]?(?:height|screen|viewport|bleed)\b|\b100\s?[dsl]?vh\b|\b(?:min-)?h-screen\b|\bposter (?:opener|hero|intro)\b|\bwindow[- ]tall\b/i;
@@ -119,31 +116,34 @@ export const DEFAULTS: HouseRule[] = [
   {
     id: 'motion-cap',
     kind: 'default',
-    text: 'Motion runs 150 to 300 ms, on transform and opacity only.',
+    text: DEFAULT_MOTION_CAP['house.defaults'],
     liftWhen: [SLOW_MOTION]
   },
   {
     id: 'no-load-scroll-motion',
     kind: 'default',
-    text: 'Nothing moves on load or on scroll.',
+    text: DEFAULT_NO_LOAD_MOTION['house.defaults'],
     liftWhen: [SCROLL_MOTION]
   },
   {
     id: 'no-full-height',
     kind: 'default',
-    text: 'No section is sized to the window (min-h-screen, h-screen, 100vh).',
+    text: DEFAULT_NO_FULL_HEIGHT['house.defaults'],
     liftWhen: [FULL_HEIGHT]
   },
   {
     id: 'working-product-screen',
     kind: 'default',
-    text: "A look's first screen is a working product, not a poster (the default for products and services).",
+    // A default of the field jobs only (setupJobs.ts FIELD_JOBS); an
+    // open job's contract (watch, listen, browse, view work, attend) opens on its own opener rule,
+    // where a poster, a title wall or a grid may lead (firstScreen.ts openOpenerRule).
+    text: DEFAULT_WORKING_PRODUCT['house.defaults'],
     liftWhen: [OPENER]
   },
   {
     id: 'skeleton-structure',
     kind: 'default',
-    text: 'A look builds exactly the structure it was assigned.',
+    text: DEFAULT_SKELETON['house.defaults'],
     liftWhen: [
       /\b(?:my|our|its|their) own (?:structure|layout)\b|\b(?:free|custom|unusual|unconventional|broken) (?:structure|layout|grid)\b|\banti-?grid\b/i
     ]
@@ -151,7 +151,7 @@ export const DEFAULTS: HouseRule[] = [
   {
     id: 'type-cap',
     kind: 'default',
-    text: 'At most three type sizes in a section.',
+    text: DEFAULT_TYPE_CAP['house.defaults'],
     liftWhen: [
       /\b(?:more than three|many|lots of|four|five|six|\d+) (?:type|font|text) sizes\b|\b(?:expressive|kinetic|giant|oversized|huge) (?:type|typography)\b|\btype as (?:the )?(?:image|picture|hero)\b/i
     ]
@@ -159,7 +159,7 @@ export const DEFAULTS: HouseRule[] = [
   {
     id: 'three-procedural',
     kind: 'default',
-    text: 'three.js scenes use procedural geometry only.',
+    text: DEFAULT_THREE['house.defaults'],
     liftWhen: [
       /\b(?:gltf|glb|hdri|photogrammetry|3d (?:models?|scans?|assets?)|scanned (?:models?|objects?)|textured (?:models?|scenes?))\b/i
     ]
@@ -169,18 +169,18 @@ export const DEFAULTS: HouseRule[] = [
   {
     id: 'critic:blob-field',
     kind: 'default',
-    text: 'A field and a button on a blob or gradient with nothing real behind them.',
+    text: CRITIC_TELL_TEXT['blob-field'],
     follows: ['working-product-screen', tellId('ambient-backgrounds')]
   },
   {
     id: 'critic:placeholder-data',
     kind: 'default',
-    text: 'Placeholder-feeling data: round or identical numbers, generic names, no places.'
+    text: CRITIC_TELL_TEXT['placeholder-data']
   },
   {
     id: 'critic:stock-cutouts',
     kind: 'default',
-    text: 'Stock-style cut-outs or glossy 3D tiles as the only pictures.',
+    text: CRITIC_TELL_TEXT['stock-cutouts'],
     liftWhen: [
       /\b(?:glossy|clay|claymorph\w*) 3d\b|\b3d (?:tiles|icons|renders?)\b|\bcut-?outs?\b/i
     ]
@@ -188,58 +188,58 @@ export const DEFAULTS: HouseRule[] = [
   {
     id: 'critic:three-up',
     kind: 'default',
-    text: 'A three-up icon row of benefits with no numbers.',
+    text: CRITIC_TELL_TEXT['three-up'],
     follows: [tellId('identical-cards')]
   },
   {
     id: 'critic:unsourced-numbers',
     kind: 'default',
-    text: 'Numbers with no source, or that contradict the brief.'
+    text: CRITIC_TELL_TEXT['unsourced-numbers']
   },
   {
     id: 'critic:generic-copy',
     kind: 'default',
-    text: 'Generic copy: "delicious", "seamless", "elevate", "from our X to yours".'
+    text: CRITIC_TELL_TEXT['generic-copy']
   },
   {
     id: 'critic:decorative-blobs',
     kind: 'default',
-    text: 'Decorative blobs, waves or orbs with no job.',
+    text: CRITIC_TELL_TEXT['decorative-blobs'],
     follows: [tellId('ambient-backgrounds')],
     liftWhen: [/\b(?:waves?|orbs?)\b/i]
   },
   {
     id: 'critic:equal-actions',
     kind: 'default',
-    text: 'Equal-weight actions competing for the first click.'
+    text: CRITIC_TELL_TEXT['equal-actions']
   },
   {
     id: 'critic:symmetry',
     kind: 'default',
-    text: 'Symmetry everywhere: centred headline, subline, field and a centred row of three.',
+    text: CRITIC_TELL_TEXT.symmetry,
     liftWhen: [/\bsymmetr(?:y|ical)\b|\bcent(?:red|ered)\b/i]
   },
   {
     id: 'critic:claims-no-object',
     kind: 'default',
-    text: 'Claims with no visible object: "our own couriers" with no courier, no number.'
+    text: CRITIC_TELL_TEXT['claims-no-object']
   },
   {
     id: 'critic:empty-hero',
     kind: 'default',
-    text: 'An oversized, empty hero: content ends far above the fold line.',
+    text: CRITIC_TELL_TEXT['empty-hero'],
     follows: ['no-full-height', 'working-product-screen']
   }
 ];
 
 /** The critic's last tell is a floor: what a person sees broken is never a choice. */
-export const CRITIC_FLOOR_TELL: HouseRule = {
+const CRITIC_FLOOR_TELL: HouseRule = {
   id: 'critic:visible-defects',
   kind: 'floor',
-  text: 'Defects a person sees at once: an empty slot, overlapping text, truncation, low contrast.'
+  text: CRITIC_TELL_TEXT['visible-defects']
 };
 
-export const HOUSE_RULES: HouseRule[] = [...FLOORS, ...DEFAULTS, CRITIC_FLOOR_TELL];
+const HOUSE_RULES: HouseRule[] = [...FLOORS, ...DEFAULTS, CRITIC_FLOOR_TELL];
 
 const BY_ID = new Map(HOUSE_RULES.map(rule => [rule.id, rule]));
 
@@ -277,7 +277,15 @@ export type Direction = {
   words: { from: string; text: string }[];
   /** Defaults the maker switched off by name (default ids); floors are never switched. */
   defaults?: string[];
+  /**
+   * Defaults lifted as stored choices: the maker's in setup, the
+   * picked or built look's, and the ambition's. Read before any phrase; a floor's id is ignored.
+   */
+  stored?: { rule: string; reason: string; by: 'maker' | 'look' | 'ambition' }[];
 };
+
+/** Where a stored lift came from, as an iteration's record names it. */
+const STORED_FROM = { maker: 'setup', look: 'look direction', ambition: 'ambition' } as const;
 
 /** Words that turn a phrase into a refusal: "no glass", "never full-height", "avoid parallax". */
 const NEGATION =
@@ -291,8 +299,6 @@ function clauses(text: string): string[] {
     .filter(Boolean);
 }
 
-const clip = (text: string, max = 80) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
-
 /** The first clause of `text` where `pattern` matches and nothing before it in the clause refuses. */
 function liftingClause(text: string, pattern: RegExp): string | null {
   for (const clause of clauses(text)) {
@@ -301,18 +307,29 @@ function liftingClause(text: string, pattern: RegExp): string | null {
     if (NEGATION.test(clause.slice(0, match.index))) continue;
     // "glass-free", "parallax-free": a refusal written after the word.
     if (/^[- ]?(?:free|less)\b/i.test(clause.slice(match.index + match[0].length))) continue;
-    return clip(clause);
+    return clipWithEllipsis(clause, 80);
   }
   return null;
 }
 
 /**
  * The defaults the maker's words lift, each with the phrase that lifted it, in the order of
- * DEFAULTS. A default lifts when one of its patterns is found in a clause no negation precedes,
- * when the maker names it in `defaults`, or when a default it follows lifts. Floors never lift.
+ * DEFAULTS. A stored lift (setup's, a look's, the ambition's) counts first, with its reason as
+ * its phrase; then a default lifts when the maker names it in `defaults`, when one of its patterns
+ * is found in a clause no negation precedes (the phrase match, now only for free words), or when a
+ * default it follows lifts. Floors never lift.
  */
 export function liftedDefaults(direction: Direction): Lift[] {
   const found = new Map<string, Lift>();
+  for (const lift of direction.stored ?? []) {
+    if (isDefault(lift.rule) && !found.has(lift.rule)) {
+      found.set(lift.rule, {
+        id: lift.rule,
+        phrase: clipWithEllipsis(oneLine(lift.reason), 80) || 'lifted by name',
+        from: STORED_FROM[lift.by] ?? 'setup'
+      });
+    }
+  }
   for (const id of direction.defaults ?? []) {
     if (isDefault(id) && !found.has(id)) {
       found.set(id, { id, phrase: 'switched off by name', from: 'defaults' });
@@ -347,7 +364,7 @@ export const liftedIds = (lifts: readonly Lift[] | null | undefined): string[] =
   (lifts ?? []).map(lift => lift.id);
 
 /** "the maker asked for "a glass header"", as every reworded line says it. */
-export const askedFor = (lift: Lift) => `the maker asked for "${lift.phrase}"`;
+export const askedFor = (lift: Lift) => ASKED_FOR['house.askedFor'](lift.phrase);
 
 /** The iteration's record: every default kept, and each lifted one with its phrase. */
 export function houseRecord(lifts: readonly Lift[]): HouseRecord {

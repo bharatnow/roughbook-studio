@@ -11,7 +11,9 @@ import { iterationDir } from '../repo/iterations.js';
 import { ROUGH_DIR } from '../repo/root.js';
 import { BASE_DIR } from '../runs/base.js';
 import { describeResult, renderSnapshots, type SnapshotExec } from '../snapshot/render.js';
+import type { Finding } from '../runs/types.js';
 import { findBrowser, takeScreenshot } from './browser.js';
+import { measuredFindings, type PageMeasures } from './measure.js';
 
 export type Shots = {
   /** Repo-relative paths of the screenshots, by name: the viewport, with the variant after the first. */
@@ -20,6 +22,12 @@ export type Shots = {
   warning: string | null;
   /** Nothing was taken: the iteration's files are as they were when the screenshots were last taken. */
   skipped?: true;
+  /**
+   * What the browser measured as it took them (measure.ts): the sideways scroll at 390 px and the
+   * text contrast, in the backend's words; empty when nothing measured wrong. Left out when nothing
+   * was measured (snapshot mode, or a take that does not measure).
+   */
+  measured?: Finding[];
 };
 
 /** Where an iteration's screenshots go: rough/.screenshots/, never committed. */
@@ -38,7 +46,7 @@ export function mapScreenshotPath(kind: 'page' | 'component', slug: string, view
 /** Beside an iteration's screenshots: what they were taken of, so unchanged files are not taken again. */
 export const SHOTS_MANIFEST = 'shots.json';
 
-type Manifest = { hash: string; files: Record<string, string> };
+type Manifest = { hash: string; files: Record<string, string>; measured?: Finding[] };
 
 type Target = { page: string; component: string; iteration: string };
 
@@ -219,14 +227,25 @@ export async function screenshotIteration(
     const present = Object.values(manifest.files).every(file =>
       fs.existsSync(path.join(repoRoot, ...file.split('/')))
     );
-    if (present) return { files: manifest.files, warning: null, skipped: true };
+    if (present) {
+      return {
+        files: manifest.files,
+        warning: null,
+        skipped: true,
+        ...(manifest.measured ? { measured: manifest.measured } : {})
+      };
+    }
   }
   const url = previewUrl(devUrl, target.page, target.component, target.iteration, repo);
   const answer = options.answer === undefined ? await check(url) : options.answer;
   const problem = previewProblem(url, devUrl, answer);
   if (problem) return { files: {}, warning: problem };
   const files: Shots['files'] = {};
+  // Measured in the first variant (the default one) at each viewport, as the page is photographed
+  // (H7 of the harness plan).
+  const measures: { width: number; measures: PageMeasures }[] = [];
   const set = screenshotSet(repo.viewports, repo.variants);
+  const first = set[0]?.variant ?? null;
   for (const shot of set) {
     const viewport = repo.viewports.find(item => item.name === shot.viewport)!;
     const relative = screenshotPath(target.page, target.component, target.iteration, shot.name);
@@ -236,16 +255,61 @@ export async function screenshotIteration(
       file: path.join(repoRoot, ...relative.split('/')),
       size: viewport,
       overlays: repo.overlays,
-      variant: shot.variant
+      variant: shot.variant,
+      ...(shot.variant === first
+        ? {
+            measure: (read: PageMeasures) =>
+              measures.push({ width: viewport.width, measures: read })
+          }
+        : {})
     });
     if (ok) files[shot.name] = relative;
   }
+  const measured = measures.length ? findingsOf(measures) : undefined;
   const all = Object.keys(files).length === set.length;
   if (all && hash) {
-    await writeJsonAtomic(manifestFile(repoRoot, target), { hash, files } satisfies Manifest);
+    await writeJsonAtomic(manifestFile(repoRoot, target), {
+      hash,
+      files,
+      ...(measured ? { measured } : {})
+    } satisfies Manifest);
   }
   return {
     files,
-    warning: all ? null : `The screenshot failed. Is the app's dev server running at ${devUrl}?`
+    warning: all ? null : `The screenshot failed. Is the app's dev server running at ${devUrl}?`,
+    ...(measured ? { measured } : {})
+  };
+}
+
+/**
+ * The findings of every viewport's measures: the sideways scroll at each narrow one, and the
+ * contrast once, from the narrowest, since the colours are the same at every width.
+ */
+function findingsOf(measures: { width: number; measures: PageMeasures }[]): Finding[] {
+  const narrowest = Math.min(...measures.map(item => item.width));
+  let named = false;
+  return [...measures]
+    .sort((a, b) => a.width - b.width)
+    .flatMap(item => {
+      const contrast = !named && item.width === narrowest;
+      if (contrast) named = true;
+      return measuredFindings(item.measures, item.width, contrast);
+    });
+}
+
+/**
+ * What the iteration's last screenshots measured, for get_checks: the findings, and whether its
+ * files are still as they were then. Null when nothing was measured.
+ */
+export async function readMeasured(
+  repoRoot: string,
+  target: Target,
+  environment: Pick<RepoEnvironment, 'viewports' | 'variants' | 'overlays'>
+): Promise<{ findings: Finding[]; current: boolean } | null> {
+  const manifest = await readJson<Manifest>(manifestFile(repoRoot, target));
+  if (!manifest?.measured) return null;
+  return {
+    findings: manifest.measured,
+    current: manifest.hash === iterationHash(repoRoot, target, environment)
   };
 }

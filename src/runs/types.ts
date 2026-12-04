@@ -4,6 +4,7 @@ import type { Family } from '../environment/types.js';
 /** What an iteration's output must pass, as the backend sends it (its utils/compile/checks.ts). */
 import type { ImageryStance, LookScreen, MediaStance } from './lookScreen.js';
 import type { NativeFamily } from './nativeFloor.js';
+import type { RunUsage } from './lifecycle.js';
 
 export type Check =
   | { kind: 'entry-file'; file: string }
@@ -43,7 +44,6 @@ export type RunKind = 'generate' | 'fork' | 'refine' | 'pull';
 export type RunAgent =
   | 'claude-code'
   | 'codex'
-  | 'gemini-cli'
   | 'antigravity-cli'
   | 'cursor-cli'
   | 'cursor'
@@ -171,6 +171,11 @@ export type RunRecord = {
   outcome: RunOutcome | null;
   failure: Finding | null;
   warnings: Finding[];
+  /**
+   * Every blocking finding when it closed with more than one, `failure` first; the rest are among
+   * `warnings` too, as they always were.
+   */
+  blocking?: Finding[];
   /** Files changed outside the run's folder, repo-relative. */
   outOfScope: string[];
   /** Files changed outside it that the designer said were their own work, so not counted. */
@@ -186,4 +191,30 @@ export type RunRecord = {
    * change them, by repository path, kept in the iteration's .base/ for B4 (decision 32).
    */
   children?: string[];
+  /**
+   * The finish gate (ROUGHBOOK-HARNESS-PLAN.md, H7): the agent's first finish_run found blocking
+   * findings, so the run stayed open and the agent got every one of them, in these words. Kept
+   * once the run finishes, so the record says it was sent back and with what.
+   */
+  sentBack?: SentBack;
+};
+
+/** When a run was sent back to its agent, with what, and whether the designer closed it anyway. */
+export type SentBack = {
+  at: string;
+  findings: Finding[];
+  /**
+   * The designer's Close anyway. While `held`, the run is closed here but its report waits until
+   * the agent finishes, so Reopen can still undo it; once sent, it is final.
+   */
+  closedAnyway?: { at: string; held: boolean; report?: FinishReport };
+};
+
+/** What the studio reports to the backend when a run finishes: codes and counts, never code. */
+export type FinishReport = {
+  outcome: RunOutcome;
+  durationMs: number;
+  warnings: string[];
+  outOfScopeWrites: number;
+  usage: RunUsage | null;
 };

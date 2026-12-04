@@ -22,6 +22,10 @@ describe('the copied house rules and technique library', () => {
     const wanted = generate(backend);
     // Every technique file the backend has is copied, and nothing else is left in vendor/.
     assert.deepEqual(listVendor(vendor).sort(), [...wanted.keys()].sort());
+    // The check files once mirrored by hand are among them (ROUGHBOOK-HARNESS-PLAN.md, H7).
+    for (const name of ['markup.ts', 'craftFloor.ts', 'detector.ts', 'nativeFloor.ts']) {
+      assert.ok(wanted.has(name), `${name} is compared byte for byte`);
+    }
     for (const [name, content] of wanted) {
       assert.equal(
         lf(fs.readFileSync(path.join(vendor, ...name.split('/')), 'utf8')),
@@ -45,5 +49,19 @@ describe('the copied house rules and technique library', () => {
       'utf8'
     );
     assert.match(tools, /export type ExtraToolOutcome = \{ content: string; isError: boolean \};/);
+  });
+
+  it("are what the studio's checks run, with no rules of their own beside them", async () => {
+    const pairs: [string, string, string][] = [
+      ['../runs/craftFloor.js', './vendor/craftFloor.js', 'craftFloorFindings'],
+      ['../runs/detector.js', './vendor/detector.js', 'detectorFindings'],
+      ['../runs/nativeFloor.js', './vendor/nativeFloor.js', 'nativeFloorFindings'],
+      ['../runs/nativeFloor.js', './vendor/nativeFloor.js', 'unescapeNative']
+    ];
+    for (const [studioModule, copy, name] of pairs) {
+      const ours = (await import(studioModule)) as Record<string, unknown>;
+      const theirs = (await import(copy)) as Record<string, unknown>;
+      assert.equal(ours[name], theirs[name], `${studioModule} ${name} is the copy's`);
+    }
   });
 });

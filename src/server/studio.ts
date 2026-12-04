@@ -90,7 +90,14 @@ import { syncIterations } from '../repo/mirror.js';
 import { ITERATION, SLUG, iterationDir, listIterations } from '../repo/iterations.js';
 import { roughPath } from '../repo/root.js';
 import { forkFields } from '../runs/forkIntent.js';
-import { assessRun, putBack, startRuns } from '../runs/lifecycle.js';
+import {
+  assessRun,
+  closeIsHeld,
+  putBack,
+  releaseHeldClose,
+  reopenRun,
+  startRuns
+} from '../runs/lifecycle.js';
 import { addReference, readReferences, type LocalReference } from '../runs/references.js';
 import { queued } from '../runs/queue.js';
 import { watchRepo } from '../runs/watch.js';
@@ -1593,7 +1600,19 @@ export class LocalStudio {
 
   async runs(): Promise<RunView[]> {
     const terminals = this.terminals?.list() ?? [];
-    const runs = await listRuns(this.repoRoot);
+    let runs = await listRuns(this.repoRoot);
+    // A run closed anyway is final once its agent is no longer at work here (H7).
+    const atWork = (runId: string) =>
+      terminals.some(item => item.runId === runId && item.status === 'running');
+    const settled = runs.filter(run => closeIsHeld(run) && !atWork(run.runId));
+    if (settled.length) {
+      for (const run of settled) {
+        await releaseHeldClose(this.repoRoot, this.options.api, this.outbox, run.runId).catch(
+          () => null
+        );
+      }
+      runs = await listRuns(this.repoRoot);
+    }
     // A run started or finished anywhere, here, by the CLI or by an agent through MCP, changes the
     // project on the backend.
     this.cache.notice('runs', JSON.stringify(runs.map(run => [run.runId, run.status])));
@@ -1833,6 +1852,49 @@ export class LocalStudio {
         by: 'local-ui'
       }
     );
+  }
+
+  /**
+   * Close anyway, for a run sent back to its agent (ROUGHBOOK-HARNESS-PLAN.md, H7): finished now as
+   * its checks find it. While its agent is still at work in a terminal here, the close is held,
+   * its report kept back, so Reopen can undo it until the agent finishes; otherwise it is final.
+   */
+  async closeAnyway(runId: string) {
+    const run = await this.requireRun(runId);
+    if (run.status !== 'started' || !run.sentBack) {
+      throw new BadRequest(
+        'Only an open run that was sent back to its agent can be closed anyway.'
+      );
+    }
+    if (this.jobs.get(run.runId)?.status === 'running') {
+      throw new BadRequest('This run is still going unattended. Stop it first.');
+    }
+    const atWork = (this.terminals?.list() ?? []).some(
+      item => item.runId === run.runId && item.status === 'running'
+    );
+    return finishWithScreenshots(
+      this.context,
+      this.options.api,
+      this.outbox,
+      this.options.link,
+      run.runId,
+      {
+        devUrl: this.devUrl,
+        environment: this.previewEnvironment(),
+        screenshots: true,
+        by: 'local-ui',
+        hold: atWork
+      }
+    );
+  }
+
+  /** Reopens a run closed anyway, while its agent has not finished: Close anyway's undo. */
+  async reopen(runId: string) {
+    const run = await this.requireRun(runId);
+    if (!closeIsHeld(run)) {
+      throw new BadRequest('This run can no longer be reopened: its agent has finished.');
+    }
+    return { run: await reopenRun(this.repoRoot, run.runId) };
   }
 
   /** What Done would find now, for the designer to see first; for a finished run, its record. */

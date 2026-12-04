@@ -288,7 +288,7 @@ import './kinetic-type.css';
  * whole sentence once, from aria-label. In a look's own sketch, where words.headline must stay
  * whole in its data-look element, pass it as a single line.
  */
-export function KineticHeadline({
+function KineticHeadline({
   lines,
   breathe = false
 }: {

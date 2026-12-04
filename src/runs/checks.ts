@@ -72,36 +72,32 @@ export type CheckSubject = {
   parentHashes?: Map<string, string> | null;
 };
 
-export type CheckOutcome = { failure: Finding | null; warnings: Finding[] };
+/**
+ * `failure` is the first blocking finding, as the record and the backend's outcome have it;
+ * `blocking` is every one of them, the first among them, so the agent is shown all at once (H7).
+ * The blocking findings after the first are among `warnings` too, so their codes are reported.
+ */
+export type CheckOutcome = { failure: Finding | null; warnings: Finding[]; blocking: Finding[] };
 
 export function applyChecks(checks: Check[], subject: CheckSubject): CheckOutcome {
   const files = subject.files;
   if (!files) {
-    return {
-      failure: { code: 'TARGET_MISSING', message: 'The iteration folder does not exist.' },
-      warnings: []
-    };
+    return blockedBy({ code: 'TARGET_MISSING', message: 'The iteration folder does not exist.' });
   }
   for (const check of checks) {
     if (check.kind !== 'entry-file') continue;
     const entry = files.get(check.file);
     if (entry == null) {
-      return {
-        failure: { code: 'ENTRY_MISSING', message: `${check.file} was not created.` },
-        warnings: []
-      };
+      return blockedBy({ code: 'ENTRY_MISSING', message: `${check.file} was not created.` });
     }
     if (entry.length === 0) {
-      return { failure: { code: 'ENTRY_EMPTY', message: `${check.file} is empty.` }, warnings: [] };
+      return blockedBy({ code: 'ENTRY_EMPTY', message: `${check.file} is empty.` });
     }
     if (isPlaceholder(entry)) {
-      return {
-        failure: {
-          code: 'PLACEHOLDER',
-          message: `${check.file} is still the placeholder. Is the session finished?`
-        },
-        warnings: []
-      };
+      return blockedBy({
+        code: 'PLACEHOLDER',
+        message: `${check.file} is still the placeholder. Is the session finished?`
+      });
     }
   }
 
@@ -132,7 +128,8 @@ export function applyChecks(checks: Check[], subject: CheckSubject): CheckOutcom
   // then the house rules' scan (ROUGHBOOK-STUDIO-PARITY-PLAN.md, T1). A finding any of them marks
   // as blocking (the house rules' floors among them) fails the check, so the agent fixes it before
   // finishing: the studio's version of the web sending a sketch back. The first is the failure;
-  // the rest follow the other warnings, so get_checks lists them all at once.
+  // the rest follow the other warnings, and `blocking` names them all, so get_checks and the
+  // finish gate list every one at once (ROUGHBOOK-HARNESS-PLAN.md, H7).
   const screen: ScreenFinding[] = checks.flatMap(check =>
     check.kind === 'look-screen'
       ? lookScreenFindings(files, check.screen)
@@ -151,9 +148,15 @@ export function applyChecks(checks: Check[], subject: CheckSubject): CheckOutcom
     house ? (liftFindings(items, house.lifted) as T[]) : items;
   const finding = ({ code, message }: Finding): Finding => ({ code, message });
   const held = kept(screen);
-  const [failure, ...rest] = held.filter(item => item.blocks).map(finding);
+  const blocking = held.filter(item => item.blocks).map(finding);
+  const [failure, ...rest] = blocking;
   const after = [...held.filter(item => !item.blocks).map(finding), ...rest];
-  return { failure: failure ?? null, warnings: [...kept(warnings), ...after] };
+  return { failure: failure ?? null, warnings: [...kept(warnings), ...after], blocking };
+}
+
+/** One finding that stops every other check: the folder or its entry file is not there yet. */
+function blockedBy(failure: Finding): CheckOutcome {
+  return { failure, warnings: [], blocking: [failure] };
 }
 
 /** A child starts as a copy of its parent, so "the entry file exists" proves nothing about it. */

@@ -1,13 +1,15 @@
 // Copied from roughbook-backend by scripts/sync-rules.mjs; do not edit (src/utils/compile/houseChecks.ts).
 // Checked by the backend under its own compiler options, so not by the studio here:
 // @ts-nocheck
-// The house rules' own checks (ROUGHBOOK-STUDIO-POWER-PLAN.md, SP1, rule 6): what a source scan
+// Shaped by: ROUGHBOOK-STUDIO-POWER-PLAN.md (SP1).
+// The house rules' own checks: what a source scan
 // can see of the floors and of the defaults the other checks do not already read. A floor's
 // finding blocks the finish once and no direction lifts it; a default's is a warning, and is
 // dropped, with every other check's finding of that default, when the maker's words lifted it
 // (houseRules.ts DEFAULT_CODES).
 import { DEFAULT_CODES } from './houseRules.js';
 import type { Finding } from '../vendor-shims.js';
+import { timesWord, countMatches } from './patterns.js';
 
 const CODE = /\.(tsx|jsx|ts|js|mjs)$/i;
 const CSS = /\.css$/i;
@@ -56,9 +58,6 @@ const DURATIONS = [
 const SCROLL_MOTION =
   /\bwhileInView\b|\buseScroll\b|\bScrollTrigger\b|animation-timeline\s*:\s*(?:scroll|view)\b|\bscroll-timeline\b/g;
 
-const times = (n: number) => (n === 1 ? '1 time' : `${n} times`);
-const count = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].length;
-
 /** The longest duration a file asks for, in ms, by the patterns above; 0 when none. */
 function longestMs(text: string): number {
   let longest = 0;
@@ -97,7 +96,9 @@ export function houseFindings(files: Map<string, string>): Finding[] {
   }
   const translucent = read.filter(
     ([, text]) =>
-      count(text, TRANSLUCENT_CSS) + count(text, TRANSLUCENT_CLASS) + count(text, TRANSLUCENT_STYLE)
+      countMatches(text, TRANSLUCENT_CSS) +
+      countMatches(text, TRANSLUCENT_CLASS) +
+      countMatches(text, TRANSLUCENT_STYLE)
   );
   if (translucent.length && !OPAQUE.test(all)) {
     findings.push({
@@ -109,20 +110,20 @@ export function houseFindings(files: Map<string, string>): Finding[] {
 
   for (const [file, text] of read) {
     const glass =
-      count(text, TRANSLUCENT_CSS) +
-      count(text, TRANSLUCENT_CLASS) +
-      count(text, TRANSLUCENT_STYLE);
+      countMatches(text, TRANSLUCENT_CSS) +
+      countMatches(text, TRANSLUCENT_CLASS) +
+      countMatches(text, TRANSLUCENT_STYLE);
     if (glass) {
       findings.push({
         code: 'TELL_DECORATIVE_GLASS',
-        message: `${file} has a frosted glass surface ${times(glass)}.`
+        message: `${file} has a frosted glass surface ${timesWord(glass)}.`
       });
     }
-    const tall = count(text, FULL_HEIGHT);
+    const tall = countMatches(text, FULL_HEIGHT);
     if (tall) {
       findings.push({
         code: 'HOUSE_FULL_HEIGHT',
-        message: `${file} sizes something to the window ${times(tall)} (min-h-screen, h-screen or 100vh); let its content set its height.`
+        message: `${file} sizes something to the window ${timesWord(tall)} (min-h-screen, h-screen or 100vh); let its content set its height.`
       });
     }
     const longest = longestMs(text);
@@ -132,11 +133,11 @@ export function houseFindings(files: Map<string, string>): Finding[] {
         message: `${file} has motion of ${Math.round(longest)} ms; keep it to 150 to 300 ms.`
       });
     }
-    const scrolled = count(text, SCROLL_MOTION);
+    const scrolled = countMatches(text, SCROLL_MOTION);
     if (scrolled) {
       findings.push({
         code: 'HOUSE_SCROLL_MOTION',
-        message: `${file} moves things on scroll ${times(scrolled)}; motion shows what changed when a control is used.`
+        message: `${file} moves things on scroll ${timesWord(scrolled)}; motion shows what changed when a control is used.`
       });
     }
   }

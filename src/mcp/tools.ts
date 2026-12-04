@@ -17,7 +17,13 @@ import { requireRepoLink } from '../repo/link.js';
 import { findRepoRoot } from '../repo/root.js';
 import { auditIteration } from '../audit/run.js';
 import { readEnvironment } from '../environment/read.js';
-import { assessRun } from '../runs/lifecycle.js';
+import {
+  SENT_BACK_LEAD,
+  SENT_BACK_TAIL,
+  assessRun,
+  closeIsHeld,
+  releaseHeldClose
+} from '../runs/lifecycle.js';
 import { queued } from '../runs/queue.js';
 import {
   describeRun,
@@ -30,10 +36,11 @@ import { unnamedButtonIn } from '../runs/nativeFloor.js';
 import { finishingSection } from '../runs/slots.js';
 import { listRuns, namesRun } from '../runs/store.js';
 import { writeWebAsset } from '../runs/webAsset.js';
+import { readMeasured } from '../screenshot/iteration.js';
 import { FLOORS, houseRule } from '../rules/vendor/houseRules.js';
 import { TECHNIQUES } from '../rules/vendor/techniques/index.js';
 import { techniqueAnswer } from '../rules/vendor/technique.js';
-import type { Check, RunRecord } from '../runs/types.js';
+import type { Check, Finding, RunRecord } from '../runs/types.js';
 import type { Tool, ToolCall } from './server.js';
 
 export const INSTRUCTIONS = `Roughbook design iterations, made in the designer's own repo. The designer starts a run with roughbook run or the Roughbook studio; each run has a prompt file under rough/ and one folder to write in. list_runs shows the open runs. get_prompt gives a run's instructions: follow them, writing only inside the run's folder. get_checks says what the iteration must pass and whether it passes now. finish_run finishes the run once it is ready. technique gives a tested recipe for an expressive effect, to adapt with what the app already has. fetch_asset copies a web asset the designer confirmed into the run's folder, or proposes one. When the server cannot tell which repo you have open, pass repo: its absolute path.`;
@@ -268,6 +275,27 @@ function json(value: unknown): string {
   return JSON.stringify(value, null, 2);
 }
 
+/** Every blocking finding a run has: as checked now, or as its record kept them. */
+function blockingOf(run: Pick<RunRecord, 'failure' | 'blocking'>): Finding[] {
+  return run.blocking ?? (run.failure ? [run.failure] : []);
+}
+
+/** The warnings that are not also among the blocking findings, so none is listed twice. */
+function notBlocking(warnings: Finding[], blocking: Finding[]): Finding[] {
+  const key = (item: Finding) => `${item.code}|${item.message}`;
+  const blocked = new Set(blocking.map(key));
+  return warnings.filter(item => !blocked.has(key(item)));
+}
+
+/** What the agent is told when its finish_run is sent back: every finding, numbered. */
+export function sentBackWords(findings: Finding[]): string {
+  return [
+    SENT_BACK_LEAD,
+    ...findings.map((item, index) => `${index + 1}. ${item.message}`),
+    SENT_BACK_TAIL
+  ].join(' ');
+}
+
 function refuseUnattended(run: RunRecord): void {
   if (run.mode === 'headless') {
     throw new Error(
@@ -333,7 +361,7 @@ export function studioTools(context: CommandContext, options: { devUrl: string }
     name: 'get_checks',
     title: 'Check a Roughbook iteration',
     description:
-      "Says what a run's iteration must pass and checks it now, without finishing the run: its entry file, the approved headline, changes from its parent, files changed outside its folder, app files importing from rough/, a first-screen run's working first screen, the house rules (a floor fails, a default warns unless the designer lifted it), and the repo's accessibility audit when rough/environment.md names one (warnings only). Fix what fails, then call finish_run.",
+      "Says what a run's iteration must pass and checks it now, without finishing the run: its entry file, the approved headline, changes from its parent, files changed outside its folder, app files importing from rough/, a first-screen run's working first screen, the house rules (a floor fails, a default warns unless the designer lifted it), and the repo's accessibility audit when rough/environment.md names one (warnings only). Lists every finding that must be fixed (mustFix), and what the screenshots' browser last measured: the sideways scroll at 390 px and the text contrast. Fix what fails, then call finish_run.",
     inputSchema: {
       type: 'object',
       properties: { run: RUN, repo: REPO },
@@ -347,7 +375,10 @@ export function studioTools(context: CommandContext, options: { devUrl: string }
       const link = run.status === 'finished' ? null : await requireRepoLink(repoRoot);
       const environment = await readEnvironment(repoRoot, link ?? undefined).catch(() => null);
       const audited = Boolean(environment?.audit);
-      let now: Pick<RunRecord, 'failure' | 'warnings' | 'outOfScope'> = run;
+      let now: Pick<RunRecord, 'failure' | 'warnings' | 'outOfScope'> & { blocking: Finding[] } = {
+        ...run,
+        blocking: blockingOf(run)
+      };
       if (link) {
         const assessed = await assessRun(repoRoot, link, run);
         // The repo's accessibility audit, when it has one: warnings only (A13).
@@ -356,7 +387,11 @@ export function studioTools(context: CommandContext, options: { devUrl: string }
           : [];
         now = { ...assessed, warnings: [...assessed.warnings, ...audit] };
       }
-      const passes = !now.failure && !now.warnings.length;
+      const passes = !now.blocking.length && !now.warnings.length;
+      // What the browser measured when the screenshots were last taken: shown, never blocking.
+      const measured = environment
+        ? await readMeasured(repoRoot, run, environment).catch(() => null)
+        : null;
       return json({
         run: run.runId,
         iteration: label(run),
@@ -370,17 +405,38 @@ export function studioTools(context: CommandContext, options: { devUrl: string }
         ],
         now: {
           passes,
+          // Every blocking finding, not the first only: each one fails the check (H7).
           failure: now.failure?.message ?? null,
-          warnings: now.warnings.map(item => item.message),
+          mustFix: now.blocking.map(item => item.message),
+          warnings: notBlocking(now.warnings, now.blocking).map(item => item.message),
           changedOutsideFolder: now.outOfScope
         },
+        ...(run.sentBack
+          ? {
+              sentBack: {
+                at: run.sentBack.at,
+                findings: run.sentBack.findings.map(item => item.message)
+              }
+            }
+          : {}),
+        ...(measured
+          ? {
+              measured: {
+                findings: measured.findings.map(item => item.message),
+                when: measured.current
+                  ? 'When the screenshots were last taken, of the files as they are now.'
+                  : 'When the screenshots were last taken, before the latest changes; finish_run measures again.'
+              }
+            }
+          : {}),
         next:
           run.status === 'finished'
             ? 'This run is already finished; this is what Done found.'
             : passes
               ? 'Everything passes. Call finish_run when the iteration is ready.'
               : [
-                  now.failure || now.warnings.some(item => item.code !== 'OUT_OF_SCOPE_WRITE')
+                  now.blocking.length ||
+                  now.warnings.some(item => item.code !== 'OUT_OF_SCOPE_WRITE')
                     ? `Fix what fails inside ${run.targetFolder}, then call get_checks again or finish_run.`
                     : '',
                   now.outOfScope.length
@@ -397,7 +453,7 @@ export function studioTools(context: CommandContext, options: { devUrl: string }
     name: 'finish_run',
     title: 'Finish a Roughbook run',
     description:
-      "Finishes a run once its iteration is ready, as the designer's Done does: checks the iteration, flags files changed outside its folder, takes desktop and phone screenshots through the app's dev server, and reports the result to Roughbook (codes and counts, never code). Call it once, after get_checks. Pass outcome only when the iteration was not made.",
+      "Finishes a run once its iteration is ready, as the designer's Done does: checks the iteration, flags files changed outside its folder, takes desktop and phone screenshots through the app's dev server, and reports the result to Roughbook (codes and counts, never code). Call it after get_checks. The first time it finds something that must be fixed, it sends the run back with every such finding and leaves it open: fix them and call it again; the second call closes the run, as failed if any still fails. Pass outcome only when the iteration was not made.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -468,6 +524,16 @@ export function studioTools(context: CommandContext, options: { devUrl: string }
       const wasFinished = run.status === 'finished';
       let finished = run;
       let shots = null;
+      // The designer closed it anyway while the agent worked: the agent finishing makes it final.
+      if (wasFinished && closeIsHeld(run)) {
+        const scoped = { ...context, repoRoot };
+        finished = await releaseHeldClose(
+          repoRoot,
+          await requireApi(scoped),
+          outboxFor(repoRoot),
+          run.runId
+        );
+      }
       if (!wasFinished) {
         const scoped = { ...context, repoRoot };
         const api = await requireApi(scoped);
@@ -479,8 +545,27 @@ export function studioTools(context: CommandContext, options: { devUrl: string }
           outboxFor(repoRoot),
           link,
           run.runId,
-          { outcome, mine, copied, devUrl: options.devUrl, screenshots: true, by: 'agent' }
+          {
+            outcome,
+            mine,
+            copied,
+            devUrl: options.devUrl,
+            screenshots: true,
+            by: 'agent',
+            gate: true
+          }
         ));
+      }
+      // The finish gate: sent back with every blocking finding, the run still open (H7).
+      if (finished.status === 'started' && finished.sentBack) {
+        return json({
+          run: finished.runId,
+          iteration: label(finished),
+          sentBack: true,
+          status: finished.status,
+          mustFix: finished.sentBack.findings.map(item => item.message),
+          next: sentBackWords(finished.sentBack.findings)
+        });
       }
       const tell: string[] = [];
       if (finished.outOfScope.length) {
@@ -498,15 +583,30 @@ export function studioTools(context: CommandContext, options: { devUrl: string }
         alreadyFinished: wasFinished,
         outcome: finished.outcome,
         failure: finished.failure?.message ?? null,
-        warnings: finished.warnings.map(item => item.message),
+        mustFix: blockingOf(finished).map(item => item.message),
+        warnings: notBlocking(finished.warnings, blockingOf(finished)).map(item => item.message),
+        ...(finished.sentBack
+          ? {
+              sentBack: {
+                at: finished.sentBack.at,
+                findings: finished.sentBack.findings.map(item => item.message),
+                closedAnyway: Boolean(finished.sentBack.closedAnyway)
+              }
+            }
+          : {}),
         changedOutsideFolder: finished.outOfScope,
         mine: finished.mine ?? [],
         childrenCopied: finished.children ?? [],
         finishedBy: finished.finishedBy ?? null,
         screenshots: shots ? Object.values(shots.files) : [],
+        ...(shots?.measured ? { measured: shots.measured.map(item => item.message) } : {}),
         reported: finished.reported,
         next: [
-          `Tell the designer ${label(finished)} is finished${finished.warnings.length ? ', with the warnings above' : ''}; they review it in the Roughbook studio.`,
+          finished.sentBack?.closedAnyway && wasFinished
+            ? `The designer closed ${label(finished)} anyway while you worked; it is finished as it was then.`
+            : finished.sentBack && finished.outcome === 'failed'
+              ? `${label(finished)} was sent back once and closed as failed: what is under mustFix still fails. Tell the designer; they review it in the Roughbook studio.`
+              : `Tell the designer ${label(finished)} is finished${finished.warnings.length ? ', with the warnings above' : ''}; they review it in the Roughbook studio.`,
           ...tell
         ].join(' ')
       });

@@ -309,6 +309,17 @@ export type RunView = {
   putBack?: string[];
   finishedBy?: 'agent' | 'done' | 'local-ui' | 'headless';
   reported: 'sent' | 'queued' | null;
+  /** Every blocking finding when it closed with more than one, failure first. */
+  blocking?: Finding[];
+  /**
+   * Its agent's finish was sent back with these findings, in the words the agent got; closed
+   * anyway by the designer, held (reopenable) until the agent finishes.
+   */
+  sentBack?: {
+    at: string;
+    findings: Finding[];
+    closedAnyway?: { at: string; held: boolean };
+  };
   terminal: TerminalInfo | null;
   headless: { status: 'running' | 'finished'; lines: string[]; error: string | null } | null;
 };

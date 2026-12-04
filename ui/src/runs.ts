@@ -24,9 +24,12 @@ export function runRunning(run: Pick<RunView, 'terminal' | 'headless'>): boolean
   return run.terminal?.status === 'running' || run.headless?.status === 'running';
 }
 
-/** Working or Waiting (for Done) while open; how it ended once finished. */
+/** Working or Waiting (for Done) while open, or Sent back to its agent; how it ended once finished. */
 export function runWord(run: RunView): string {
-  if (run.status === 'started') return runRunning(run) ? 'Working' : 'Waiting';
+  if (run.status === 'started') {
+    if (run.sentBack) return 'Sent back';
+    return runRunning(run) ? 'Working' : 'Waiting';
+  }
   return run.outcome ? OUTCOMES[run.outcome] : 'Finished';
 }
 
