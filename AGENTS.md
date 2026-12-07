@@ -26,6 +26,8 @@ Rules for every change:
    can both write them, under `withLock`. (prose only: whether a file is a state file is meaning, not syntax, so no pattern can tell `writeJsonAtomic` from a write that should not be one; `src/fs/` tests hold the helpers)
 7. **Tests never reach the network.** API calls go through `fakeFetch`, which records every
    request. (prose only: a call reaches the network through `fetch`, which tests pass in as `fakeFetch`; no pattern can tell a test that forgot to inject it)
+8. **A score is never reported without its judge**: the owner, an AI agent, the house critic or
+   code, named in the table or on the line beside it (ROUGHBOOK-HARNESS-PLAN.md, H6). (prose only: who gave a score is a fact a report states in words, not a pattern in code)
 
 Checks before a commit: `npm run type-check`, `npm run lint`, `npm test`. CI runs them on Windows,
 macOS and Linux with Node 22 and 24.
