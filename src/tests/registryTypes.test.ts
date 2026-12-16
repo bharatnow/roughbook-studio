@@ -47,15 +47,15 @@ function typeErrors(repo: string, files: string[]): string[] {
     allowImportingTsExtensions: true,
     types: ['node'],
     typeRoots: [path.join(studio, 'node_modules', '@types')],
-    baseUrl: repo,
+    // Absolute targets, as TypeScript 6 deprecates baseUrl.
     paths: {
-      '@/*': ['./*'],
+      '@/*': [path.join(repo, '*')],
       react: [path.join(studio, 'node_modules', '@types', 'react')],
       'react/jsx-runtime': [path.join(studio, 'node_modules', '@types', 'react', 'jsx-runtime')],
-      'next/headers': ['./stand-ins/next-headers.d.ts'],
-      'next/navigation': ['./stand-ins/next-navigation.d.ts'],
+      'next/headers': [path.join(repo, 'stand-ins', 'next-headers.d.ts')],
+      'next/navigation': [path.join(repo, 'stand-ins', 'next-navigation.d.ts')],
       'next/dist/server/app-render/work-unit-async-storage.external': [
-        './stand-ins/next-store.d.ts'
+        path.join(repo, 'stand-ins', 'next-store.d.ts')
       ]
     }
   };
