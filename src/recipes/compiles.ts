@@ -126,7 +126,7 @@ export function compileProblem(repo: string, folder: string, entry: string): str
     return known.problem;
   }
   let problem: string | null = null;
-  let inputs: string[] | null = [];
+  let inputs: string[] | null;
   compileStats.bundles += 1;
   try {
     const built = buildSync({

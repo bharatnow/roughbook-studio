@@ -1,7 +1,8 @@
 // Copied from roughbook-backend by scripts/sync-rules.mjs; do not edit (src/utils/rules/techniques/index.ts).
 // Checked by the backend under its own compiler options, so not by the studio here:
 // @ts-nocheck
-// The technique library (ROUGHBOOK-STUDIO-POWER-PLAN.md, SP4): tested recipes a sketch starts
+// Shaped by: ROUGHBOOK-STUDIO-POWER-PLAN.md (SP4), ROUGHBOOK-STUDIO-PARITY-PLAN.md (T2).
+// The technique library: tested recipes a sketch starts
 // from and adapts to its look, seeded from reports/Expressive web audit.html, Parts 2 and 3.
 // Entries are presets, never limits. New entries come from runs that worked, kept only when the
 // owner approves.
@@ -29,9 +30,9 @@ export const TECHNIQUE_RULE =
   "For an expressive effect (a material, a ground, 3D or a shader, scroll or type motion, a micro-interaction, video or animation files), call the technique tool first and start from the matching entry, adapting its code to this look's variables and keeping its reduced-motion, 390 px and fallback floors. The entries are presets, not limits: combine them, or go beyond them when the direction asks.";
 
 /**
- * The same line for an iteration written in the client's own app (ROUGHBOOK-STUDIO-PARITY-PLAN.md,
- * T2, decision 1): the studio's technique tool gives the entry, the app's own components, tokens
- * and installed libraries carry it, and nothing is installed; a library the entry needs that the
+ * The same line for an iteration written in the client's own app: the studio's technique tool
+ * gives the entry, the app's own components, tokens and installed libraries carry it, and nothing
+ * is installed; a library the entry needs that the
  * app lacks is named for the designer to add.
  */
 export const TECHNIQUE_APP_RULE =
@@ -59,7 +60,7 @@ function stem(word: string): string {
   return word;
 }
 
-function words(text: string): Set<string> {
+function wordSet(text: string): Set<string> {
   return new Set(
     text
       .toLowerCase()
@@ -73,10 +74,10 @@ function words(text: string): Set<string> {
 /** How well an entry answers a need: keywords count most, then name and styles, then summary. */
 function score(entry: Technique, need: string, asked: Set<string>): number {
   const fields: [Set<string>, number][] = [
-    [words(entry.keywords.join(' ')), 3],
-    [words(`${entry.name} ${entry.id.replace(/-/g, ' ')}`), 2],
-    [words(entry.styles.join(' ').replace(/-/g, ' ')), 2],
-    [words(entry.summary), 1]
+    [wordSet(entry.keywords.join(' ')), 3],
+    [wordSet(`${entry.name} ${entry.id.replace(/-/g, ' ')}`), 2],
+    [wordSet(entry.styles.join(' ').replace(/-/g, ' ')), 2],
+    [wordSet(entry.summary), 1]
   ];
   let total = 0;
   for (const word of asked) {
@@ -91,7 +92,7 @@ function score(entry: Technique, need: string, asked: Set<string>): number {
 
 /** The best one to three entries for a need in free words, best first; none when nothing matches. */
 export function techniquesForNeed(need: string): Technique[] {
-  const asked = words(need);
+  const asked = wordSet(need);
   if (!asked.size) return [];
   const ranked = TECHNIQUES.map(entry => ({ entry, points: score(entry, need, asked) }))
     .filter(item => item.points > 0)

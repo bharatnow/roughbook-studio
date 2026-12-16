@@ -1,7 +1,8 @@
 // Copied from roughbook-backend by scripts/sync-rules.mjs; do not edit (src/utils/rules/techniques/types.ts).
 // Checked by the backend under its own compiler options, so not by the studio here:
 // @ts-nocheck
-// The technique library's shape (ROUGHBOOK-STUDIO-POWER-PLAN.md, SP4). An entry is a tested
+// Shaped by: ROUGHBOOK-STUDIO-POWER-PLAN.md (SP4, SP7).
+// The technique library's shape. An entry is a tested
 // recipe a sketch starts from and adapts to its look: a preset, never a limit.
 
 /** The fourteen styles of reports/Expressive web audit.html, Part 2. */
@@ -25,8 +26,8 @@ export const AUDIT_STYLES = [
 export type AuditStyle = (typeof AUDIT_STYLES)[number];
 
 /**
- * The measured checks SP7 runs when a technique is used (the plan's list, plus the floors that
- * translucency and focus bring). Data only here: SP7 implements them.
+ * The measured checks run when a technique is used (the list, plus the floors that
+ * translucency and focus bring). Data only here: the measuring code implements them.
  */
 export const TECHNIQUE_CHECKS = {
   'contrast-behind': 'Text a person must read meets contrast against the pixels really behind it.',

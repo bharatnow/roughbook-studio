@@ -55,10 +55,12 @@ import {
 } from './snapshot.js';
 import { listRuns, readRun, saveRun, updateRun } from './store.js';
 import type {
+  FinishReport,
   FinishedBy,
   Finding,
   RunOutcome,
   RunRecord,
+  SentBack,
   StartRunRequest,
   StartedRun
 } from './types.js';
@@ -88,7 +90,7 @@ export async function writeTreatments(
     return;
   }
   const text = `${treatments.css.replace(/\r\n?/g, '\n').trimEnd()}\n`;
-  let current: string | null = null;
+  let current: string | null;
   try {
     current = fs.readFileSync(file, 'utf8');
   } catch {
@@ -331,6 +333,8 @@ export function isMine(file: string, mine: string[]): boolean {
 export type Assessment = {
   failure: Finding | null;
   warnings: Finding[];
+  /** Every blocking finding, `failure` first: what the finish gate sends back (H7). */
+  blocking: Finding[];
   outOfScope: string[];
   mine: string[];
 };
@@ -381,7 +385,13 @@ export async function assessRun(
       message: `${offenders.join(', ')} import${offenders.length === 1 ? 's' : ''} from ${ROUGH_DIR}/. The app must never depend on a design reference.`
     });
   }
-  return { failure: checked.failure, warnings, outOfScope, mine: claimed };
+  return {
+    failure: checked.failure,
+    warnings,
+    blocking: checked.blocking,
+    outOfScope,
+    mine: claimed
+  };
 }
 
 export type FinishOptions = {
@@ -402,8 +412,25 @@ export type FinishOptions = {
    * added to the checks', never a failure.
    */
   audit?: Finding[];
+  /**
+   * The finish gate (ROUGHBOOK-HARNESS-PLAN.md, H7), for the agent's own finish_run: the first
+   * call that finds blocking findings leaves the run open and records them as sent back; the
+   * next closes it as the checks find it. The designer's Done is never gated.
+   */
+  gate?: boolean;
+  /**
+   * The designer's Close anyway while the agent may still be at work: closed here, but its report
+   * waits until the agent finishes, so Reopen can undo it (releaseHeldClose sends it).
+   */
+  hold?: boolean;
   now?: Date;
 };
+
+/** The words the agent gets with a run that was sent back, before every finding. */
+export const SENT_BACK_LEAD = 'Fix these and call finish_run again:';
+/** What the agent is told after them. */
+export const SENT_BACK_TAIL =
+  'The run is still open. The next finish_run closes it; if any of these still fails then, it closes as failed.';
 
 export async function finishRun(
   repoRoot: string,
@@ -418,13 +445,19 @@ export async function finishRun(
   if (run.status === 'finished') return run;
   const now = options.now ?? new Date();
 
-  const { failure, warnings, outOfScope, mine } = await assessRun(
+  const { failure, warnings, blocking, outOfScope, mine } = await assessRun(
     repoRoot,
     link,
     run,
     now,
     options.mine ?? []
   );
+  // The finish gate: the first time the agent finishes with blocking findings, it is told every
+  // one and the run stays open. Once sent back, the next call closes it whatever it finds.
+  if (options.gate && !options.outcome && blocking.length && !run.sentBack) {
+    const sentBack: SentBack = { at: now.toISOString(), findings: blocking };
+    return updateRun(repoRoot, run.runId, current => ({ ...current, sentBack }));
+  }
   warnings.push(...(options.audit ?? []));
   const outcome: RunOutcome =
     options.outcome ??
@@ -439,20 +472,23 @@ export async function finishRun(
     children = readBase(repoRoot, run.targetFolder)?.children.map(child => child.path);
   }
 
-  let reported: RunRecord['reported'];
-  try {
-    const sent = await outbox.send(api, `/orgs/${run.orgId}/runs/${run.runId}/finish`, {
-      outcome,
-      durationMs: Math.max(0, now.getTime() - Date.parse(run.startedAt)),
-      warnings: codes,
-      outOfScopeWrites: outOfScope.length,
-      usage: options.usage ?? null
-    });
-    reported = sent.status;
-  } catch (error) {
-    if (!(error instanceof ApiError)) throw error;
-    reported = null;
-  }
+  const report: FinishReport = {
+    outcome,
+    durationMs: Math.max(0, now.getTime() - Date.parse(run.startedAt)),
+    warnings: codes,
+    outOfScopeWrites: outOfScope.length,
+    usage: options.usage ?? null
+  };
+  const held = Boolean(options.hold && run.sentBack);
+  const reported = held ? null : await sendReport(api, outbox, run, report);
+  const sentBack: SentBack | undefined = run.sentBack
+    ? {
+        ...run.sentBack,
+        ...(options.hold
+          ? { closedAnyway: { at: now.toISOString(), held, ...(held ? { report } : {}) } }
+          : {})
+      }
+    : undefined;
 
   const finished: RunRecord = {
     ...run,
@@ -465,11 +501,83 @@ export async function finishRun(
     mine,
     finishedBy: options.by,
     reported,
-    ...(children?.length ? { children } : {})
+    ...(blocking.length > 1 ? { blocking } : {}),
+    ...(children?.length ? { children } : {}),
+    ...(sentBack ? { sentBack } : {})
   };
   await saveRun(repoRoot, finished);
   syncIterations(repoRoot, (await repoSetup(repoRoot, link)).environment);
   return finished;
+}
+
+/** Sends a finished run's report through the outbox: sent, queued, or null when refused. */
+async function sendReport(
+  api: StudioApi,
+  outbox: Outbox,
+  run: Pick<RunRecord, 'orgId' | 'runId'>,
+  report: FinishReport
+): Promise<RunRecord['reported']> {
+  try {
+    const sent = await outbox.send(api, `/orgs/${run.orgId}/runs/${run.runId}/finish`, report);
+    return sent.status;
+  } catch (error) {
+    if (!(error instanceof ApiError)) throw error;
+    return null;
+  }
+}
+
+/** Whether a run is closed anyway with its report still held: Reopen can undo it. */
+export function closeIsHeld(run: RunRecord): boolean {
+  return run.status === 'finished' && run.sentBack?.closedAnyway?.held === true;
+}
+
+/**
+ * Makes a held Close anyway final: its report goes to the backend, and Reopen is no longer
+ * offered. Called when the agent finishes (its finish_run) or is no longer at work.
+ */
+export async function releaseHeldClose(
+  repoRoot: string,
+  api: StudioApi,
+  outbox: Outbox,
+  runId: string
+): Promise<RunRecord> {
+  const run = await readRun(repoRoot, runId);
+  if (!run) throw new Error(`There is no run ${runId} in this repo.`);
+  const closed = run.sentBack?.closedAnyway;
+  if (!closeIsHeld(run) || !closed?.report) return run;
+  const reported = await sendReport(api, outbox, run, closed.report);
+  return updateRun(repoRoot, runId, current => ({
+    ...current,
+    reported,
+    sentBack: { ...current.sentBack!, closedAnyway: { at: closed.at, held: false } }
+  }));
+}
+
+/**
+ * Undoes a held Close anyway: the run is open again, as it was when it was sent back, and the
+ * agent's next finish_run closes it. Refused once the close is final.
+ */
+export async function reopenRun(repoRoot: string, runId: string): Promise<RunRecord> {
+  return updateRun(repoRoot, runId, current => {
+    if (!closeIsHeld(current)) {
+      throw new Error('Only a run closed anyway can be reopened, until its agent finishes.');
+    }
+    const { closedAnyway: _closed, ...sentBack } = current.sentBack!;
+    const { blocking: _blocking, children: _children, ...open } = current;
+    return {
+      ...open,
+      status: 'started',
+      finishedAt: null,
+      outcome: null,
+      failure: null,
+      warnings: [],
+      outOfScope: [],
+      mine: undefined,
+      finishedBy: undefined,
+      reported: null,
+      sentBack
+    };
+  });
 }
 
 /**

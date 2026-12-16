@@ -145,7 +145,7 @@ export function StudioUiHost({ children }: { children: ReactNode }) {
       try {
         answer = await post<{ lines: string[] }>('/api/adopt', body);
       } catch (error) {
-        throw new Error(describe(error));
+        throw new Error(describe(error), { cause: error });
       }
       setLine(infoLine(answer.lines.join(' ')));
       await refresh();

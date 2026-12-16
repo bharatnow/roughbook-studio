@@ -1,7 +1,8 @@
 // Copied from roughbook-backend by scripts/sync-rules.mjs; do not edit (src/services/sketch/tools/technique.ts).
 // Checked by the backend under its own compiler options, so not by the studio here:
 // @ts-nocheck
-// The technique library's tool (ROUGHBOOK-STUDIO-POWER-PLAN.md, SP4): the list, one entry by
+// Shaped by: ROUGHBOOK-STUDIO-POWER-PLAN.md (SP4).
+// The technique library's tool: the list, one entry by
 // name, or the best entries for a need. It only reads code data, so it never fails a run.
 import {
   TECHNIQUES,
@@ -12,7 +13,7 @@ import {
 } from './techniques/index.js';
 import type { ExtraTool, ExtraToolOutcome } from '../vendor-shims.js';
 
-export const TECHNIQUE_TOOL_NAME = 'technique';
+const TECHNIQUE_TOOL_NAME = 'technique';
 
 function text(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';

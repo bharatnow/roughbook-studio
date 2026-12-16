@@ -181,7 +181,7 @@ import { useEffect } from 'react';
 const SRC = '/api/files/project/PROJECT_ID/mascot.riv';
 const MACHINE = 'State Machine 1';
 
-export function RiveMark({ src = SRC, label }: { src?: string; label: string }) {
+function RiveMark({ src = SRC, label }: { src?: string; label: string }) {
   const reduced = useReducedMotion();
   const { rive, RiveComponent } = useRive({ src, stateMachines: MACHINE, autoplay: false });
   const hover = useStateMachineInput(rive, MACHINE, 'hover');
@@ -231,7 +231,7 @@ type Player = { play(): void; pause(): void; setFrame(frame: number): void; tota
  */
 const SRC = '/api/files/project/PROJECT_ID/route.lottie';
 
-export function LottieOnce({ src = SRC, label }: { src?: string; label: string }) {
+function LottieOnce({ src = SRC, label }: { src?: string; label: string }) {
   const host = useRef<HTMLDivElement>(null);
   const reduced = useReducedMotion();
   const [player, setPlayer] = useState<Player | null>(null);

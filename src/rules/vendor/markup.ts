@@ -1,7 +1,11 @@
-// How the markup-css family's checks read a template's markup (decision 23 of the frameworks plan:
-// silence is never a pass), as the backend's utils/compile/markup.ts reads it. Blade, Vue, Liquid,
-// PHP and HTML files are read as markup, as JSX is in a .tsx file: their class="…" lists, and their
-// tags with the template's expressions stepped over.
+// Copied from roughbook-backend by scripts/sync-rules.mjs; do not edit (src/utils/compile/markup.ts).
+// Checked by the backend under its own compiler options, so not by the studio here:
+// @ts-nocheck
+// Shaped by: ROUGHBOOK-FRAMEWORKS-PLAN.md.
+// How the markup-css family's checks read a template's markup (silence is never a pass). Blade,
+// Vue, Liquid, PHP and HTML files are read as markup, as JSX is in
+// a .tsx file: their class="…" lists, and their tags with the template's expressions stepped over.
+// The studio reads them the same way (its runs/markup.ts).
 
 /** Templates, read as markup; a Blade view's .blade.php ends in .php. */
 export const MARKUP = /\.(vue|liquid|php|html)$/i;
@@ -20,6 +24,12 @@ const QUOTED = (quote: string) =>
  * left open costs no more than the text up to the next one.
  */
 export const MARKUP_ATTRS = String.raw`(?:${PHP}|${EXPRESSION}|${QUOTED('"')}|${QUOTED("'")}|[^<>{}"'])*`;
+
+/**
+ * A JSX tag's attributes, stepping over {expressions} two levels deep, so `onClick={() => {}}`
+ * stays inside. The craft floor, the look-screen check and the media scan read code with it.
+ */
+export const ATTRS = String.raw`(?:[^>{}]|\{(?:[^{}]|\{[^{}]*\})*\})*`;
 
 /** class="…" and className="…": not Vue's bound :class, an expression, nor PHP's $class. */
 const CLASS = new RegExp(

@@ -91,7 +91,7 @@ const CLIP = {
   mp4: '/api/files/project/PROJECT_ID/hero-720.mp4'
 };
 
-export function AmbientLoop({
+function AmbientLoop({
   poster,
   webm,
   mp4,

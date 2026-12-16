@@ -161,7 +161,7 @@ function lookRgb(el: Element, name: string): [number, number, number] {
  * A shader ground behind the opener's type. The CSS gradient under it is the still and the
  * fallback: it shows before the first frame, without WebGL, and in stills.
  */
-export function ShaderGround({ children }: { children?: ReactNode }) {
+function ShaderGround({ children }: { children?: ReactNode }) {
   const host = useRef<HTMLDivElement>(null);
   const reduced = useReducedMotion();
 

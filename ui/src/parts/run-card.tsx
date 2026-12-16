@@ -81,6 +81,18 @@ export function useRunOps(run: RunView) {
         setReview(null);
         return null;
       }),
+    // A run sent back to its agent: closed now as its checks find it, and reopened while the
+    // agent still works (H7).
+    closeAnyway: () =>
+      act('close', async () => {
+        await post(`/api/runs/${run.runId}/close-anyway`);
+        return null;
+      }),
+    reopen: () =>
+      act('reopen', async () => {
+        await post(`/api/runs/${run.runId}/reopen`);
+        return null;
+      }),
     stop: () =>
       act('stop', async () => {
         await post(`/api/runs/${run.runId}/stop`);
@@ -194,6 +206,8 @@ export function RunCard({
         <p className="mt-2 text-caption text-danger">{run.headless.error}</p>
       ) : null}
 
+      {run.sentBack ? <SentBackPanel run={run} ops={ops} /> : null}
+
       {open && review ? (
         <WhoseChangesPanel
           review={review}
@@ -216,16 +230,19 @@ export function RunCard({
           >
             Copy prompt
           </Button>
-          <Button
-            type="button"
-            kind="primary"
-            disabled={busy !== null || run.headless?.status === 'running'}
-            pending={busy === 'done'}
-            pendingLabel="Checking…"
-            onClick={() => void ops.finish()}
-          >
-            Done
-          </Button>
+          {/* Sent back, nothing is primary while the agent works: Close anyway stands for Done. */}
+          {run.sentBack ? null : (
+            <Button
+              type="button"
+              kind="primary"
+              disabled={busy !== null || run.headless?.status === 'running'}
+              pending={busy === 'done'}
+              pendingLabel="Checking…"
+              onClick={() => void ops.finish()}
+            >
+              Done
+            </Button>
+          )}
           {running ? (
             <Button
               type="button"
@@ -296,6 +313,67 @@ export function RunCard({
       ) : null}
       <OutputLine line={ops.line} className="mt-2" />
     </div>
+  );
+}
+
+/**
+ * A run whose agent was sent back (ROUGHBOOK-HARNESS-PLAN.md, "Designed the way Apple would"):
+ * "Sent back: 2 things to fix", the findings under it in the words the agent got, and Close anyway
+ * as the one secondary control, a 44 px target that wraps under the findings at 390 px. Closed
+ * anyway while the agent works, it can be reopened until the agent finishes. Nothing animates.
+ */
+function SentBackPanel({ run, ops }: { run: RunView; ops: RunOps }) {
+  const sent = run.sentBack!;
+  const count = sent.findings.length;
+  const things = `${count} ${count === 1 ? 'thing' : 'things'} to fix`;
+  const open = run.status === 'started';
+  const held = !open && sent.closedAnyway?.held === true;
+  const heading = open
+    ? `Sent back: ${things}`
+    : sent.closedAnyway
+      ? `Closed anyway after it was sent back with ${things}`
+      : `Sent back once with ${things}`;
+  return (
+    <section className="mt-2 text-caption" aria-label={heading}>
+      <p className={open ? 'font-medium text-label' : 'text-steel'}>{heading}</p>
+      {open || held ? (
+        <ul className="mt-1 flex flex-col gap-1">
+          {sent.findings.map(item => (
+            <li key={item.code + item.message} className="break-words text-slate">
+              {item.message}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {open ? (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            className="min-h-11"
+            disabled={ops.busy !== null}
+            pending={ops.busy === 'close'}
+            pendingLabel="Closing…"
+            onClick={() => void ops.closeAnyway()}
+          >
+            Close anyway
+          </Button>
+        </div>
+      ) : held ? (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <span className="text-steel">Until the agent finishes, you can reopen it.</span>
+          <Button
+            type="button"
+            className="min-h-11"
+            disabled={ops.busy !== null}
+            pending={ops.busy === 'reopen'}
+            pendingLabel="Reopening…"
+            onClick={() => void ops.reopen()}
+          >
+            Reopen
+          </Button>
+        </div>
+      ) : null}
+    </section>
   );
 }
 

@@ -632,7 +632,7 @@ export async function readModulesAhead(repo: string, files: Iterable<string>): P
   const next = async (): Promise<void> => {
     for (let file = queue.pop(); file !== undefined; file = queue.pop()) {
       const cacheKey = `${repo}\u0000${file}`;
-      let info: ModuleInfo | null = null;
+      let info: ModuleInfo | null;
       try {
         const source = await readFile(path.join(repo, ...file.split('/')), 'utf8');
         info = moduleInfo((await transform(source, transformOptions(file))).code);

@@ -10,7 +10,7 @@ type Describe = (error: unknown) => string;
 /** The change's body: the summary and the edits as shown, and the ticked places' ids. */
 export function changeBody(form: FormData): { summary: string; edits: unknown; places: string[] } {
   const raw = form.get(FACT_FIELDS.edits);
-  let edits: unknown = null;
+  let edits: unknown;
   try {
     edits = typeof raw === 'string' ? JSON.parse(raw) : null;
   } catch {

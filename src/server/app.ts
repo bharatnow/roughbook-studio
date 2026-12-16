@@ -198,6 +198,11 @@ export function createLocalServer(options: LocalServerOptions): http.Server {
       return studio.done(params.runId!, body.outcome, body.mine);
     }),
     route('GET', '/api/runs/:runId/checks', (_request, params) => studio.checks(params.runId!)),
+    // A run sent back to its agent: closed anyway, and reopened while its agent works (H7).
+    route('POST', '/api/runs/:runId/close-anyway', (_request, params) =>
+      studio.closeAnyway(params.runId!)
+    ),
+    route('POST', '/api/runs/:runId/reopen', (_request, params) => studio.reopen(params.runId!)),
     route('POST', '/api/runs/:runId/stop', async (_request, params) => ({
       stopped: studio.stopRun(params.runId!)
     })),
@@ -485,7 +490,7 @@ export function createLocalServer(options: LocalServerOptions): http.Server {
       sendJson(response, 401, { error: 'UNAUTHORIZED' });
       return true;
     }
-    let file: string | null = null;
+    let file: string | null;
     try {
       file = full
         ? studio.stillPictureFile(

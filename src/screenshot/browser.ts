@@ -16,6 +16,7 @@ import type { Probe } from '../doctor/types.js';
 import { defaultEnvironment } from '../environment/read.js';
 import type { ResolvedVariant } from '../environment/variants.js';
 import { processesRefused, stopProcess } from '../launch/processes.js';
+import { measureScript, readMeasures, type PageMeasures } from './measure.js';
 import {
   makeProfile,
   profilesFolder,
@@ -663,7 +664,8 @@ export async function takeScreenshot({
   overlays = [],
   variant = null,
   timeoutMs = 60_000,
-  waitMs = 20_000
+  waitMs = 20_000,
+  measure
 }: {
   /** The browser's executable, or the kept browser itself. */
   browser: string | KeptBrowser;
@@ -677,6 +679,11 @@ export async function takeScreenshot({
   timeoutMs?: number;
   /** At most how long to wait for the page to say ready: an app's own page never does. */
   waitMs?: number;
+  /**
+   * Given, the page is measured once photographed (measure.ts, H7 of the harness plan): its
+   * sideways scroll and its text contrast. A measure that fails is left out; the shot stands.
+   */
+  measure?: (measures: PageMeasures) => void;
 }): Promise<boolean> {
   const kept = browserFor(browser);
   const taken = await kept.withPage({ size, overlays, variant, timeoutMs }, async page => {
@@ -686,6 +693,18 @@ export async function takeScreenshot({
     });
     await mkdir(path.dirname(file), { recursive: true });
     await writeFile(file, Buffer.from(data, 'base64'));
+    if (measure) {
+      try {
+        const { result } = await page.send<{ result: { value?: unknown } }>('Runtime.evaluate', {
+          expression: measureScript(size.width),
+          returnByValue: true
+        });
+        const measures = readMeasures(result?.value);
+        if (measures) measure(measures);
+      } catch {
+        // The page went away or refused the script: the screenshot is still taken.
+      }
+    }
     return true;
   });
   return taken === true;

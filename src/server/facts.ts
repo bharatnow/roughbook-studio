@@ -503,7 +503,7 @@ async function changeSection(
       spliced.files.map(file => (file.startsWith(`${ROUGH_DIR}/`) ? file : `${folder}/${file}`))
     )
     .catch(() => undefined);
-  let queued = false;
+  let queued: boolean;
   try {
     queued = (await source.select({ page, component, iteration: next })).status === 'queued';
   } catch (error) {

@@ -468,7 +468,7 @@ describe('the look-screen check in a studio run', () => {
         iterationId: 'iteration-03',
         files: new Map([['index.tsx', working]])
       }),
-      { failure: null, warnings: [] }
+      { failure: null, warnings: [], blocking: [] }
     );
     assert.equal(
       applyChecks(checks.slice(0, 2), {

@@ -80,7 +80,13 @@ export async function finishWithScreenshots(
         )
       : [];
   const run = await finishRun(repoRoot, api, outbox, link, runId, { ...options, audit });
-  if (run.failure || run.outcome === 'cancelled' || run.outcome === 'failed') {
+  // Sent back by the finish gate (still open), or closed with nothing to photograph.
+  if (
+    run.status !== 'finished' ||
+    run.failure ||
+    run.outcome === 'cancelled' ||
+    run.outcome === 'failed'
+  ) {
     return { run, shots: null };
   }
   // A standalone server started only for this would be gone before anyone looked.
@@ -146,10 +152,20 @@ export async function completeRun(
   const label = `${finished.page}/${finished.component}/${finished.iteration}`;
   // The warnings are counted beside it, so completed_with_warnings reads as completed.
   const outcome = (finished.outcome ?? 'completed').replace('_with_warnings', '');
-  const count = finished.warnings.length;
+  // Every blocking finding with an x, and each only once: those after the first are warnings too.
+  const blocking = finished.blocking ?? (finished.failure ? [finished.failure] : []);
+  const blocked = new Set(blocking.map(item => `${item.code}|${item.message}`));
+  const warnings = finished.warnings.filter(item => !blocked.has(`${item.code}|${item.message}`));
+  const count = warnings.length;
   io.out(`${label}: ${outcome}${count ? `, ${count} warning${count === 1 ? '' : 's'}` : ''}`);
-  if (finished.failure) io.out(`  x ${finished.failure.message}`);
-  for (const warning of finished.warnings) io.out(`  ! ${warning.message}`);
+  if (finished.sentBack) {
+    const sent = finished.sentBack.findings.length;
+    io.out(
+      `  Sent back to the agent once with ${sent} thing${sent === 1 ? '' : 's'} to fix${finished.sentBack.closedAnyway ? '; closed anyway' : ''}.`
+    );
+  }
+  for (const item of blocking) io.out(`  x ${item.message}`);
+  for (const warning of warnings) io.out(`  ! ${warning.message}`);
   if (finished.outOfScope.length) {
     io.out('  Changed outside the iteration; put each back with roughbook revert:');
     for (const file of finished.outOfScope) {
@@ -170,6 +186,7 @@ export async function completeRun(
   if (shots) {
     const files = Object.values(shots.files);
     if (files.length) io.out(`  Screenshots: ${files.join(', ')}`);
+    for (const item of shots.measured ?? []) io.out(`  ! ${item.message}`);
     if (shots.warning) io.out(`  ${shots.warning}`);
   }
   if (pictures) io.out(`  ${pictures}`);

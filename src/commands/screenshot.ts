@@ -81,6 +81,11 @@ export const screenshot: Command = {
     );
     const files = Object.values(shots.files);
     if (files.length) io.out(`${label}: ${files.join(', ')}`);
+    // What the browser measured as it took them: the sideways scroll at 390 px and the contrast.
+    if (shots.measured) {
+      io.out(shots.measured.length ? '  Measured:' : '  Measured: nothing wrong.');
+      for (const item of shots.measured) io.out(`  ! ${item.message}`);
+    }
     if (pictures) io.out(pictures);
     if (shots.warning) io.err(shots.warning);
     return shots.warning ? 1 : 0;
