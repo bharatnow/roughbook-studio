@@ -106,12 +106,10 @@ export const FLOOR_SANDBOX = def({
     'sketch.rules':
       'A sketch runs only in its sandbox: it loads nothing from another site at run time and reads no secret, key or token.',
     'local.rules':
-      'The iteration loads nothing from another site at run time that the app does not already load, and reads no secret, key or token.',
-    'sketch.implementation':
-      'The page loads nothing else from the network: no fetch, and no images,\nscripts or styles from other sites.'
+      'The iteration loads nothing from another site at run time that the app does not already load, and reads no secret, key or token.'
   },
-  usedIn: [HOUSE, BASE, COMPILER],
-  plan: 'SP1, T1'
+  usedIn: [HOUSE, BASE],
+  plan: 'SP1, T1, H5'
 });
 
 export const FLOOR_PHONE = def({
@@ -492,15 +490,18 @@ export const PRECEDENCE = def({
   kind: 'other',
   summary: 'What comes first: the brief (and site contract), the Design System, methods, skills.',
   words: {
-    'sketch.rules': (siteContract: boolean) =>
-      siteContract
-        ? `The brief, the site contract and the project's Design System come first, then the methods
+    // A web sketch carries no methods (H5), so its precedence names none.
+    'sketch.rules': (siteContract: boolean, methods = true) =>
+      !methods
+        ? `${siteContract ? "The brief, the site contract and the project's Design System" : "The brief and the project's Design System"} come first, then any skill installed in your environment.`
+        : siteContract
+          ? `The brief, the site contract and the project's Design System come first, then the methods
 enabled for this component, then any skill installed in your environment.`
-        : `The brief and the project's Design System come first, then the methods enabled for this
+          : `The brief and the project's Design System come first, then the methods enabled for this
 component, then any skill installed in your environment.`
   },
   usedIn: [BASE],
-  plan: 'D3, R0 decision 2'
+  plan: 'D3, R0 decision 2, H5'
 });
 
 export const APPROVED_COPY = def({
@@ -523,17 +524,24 @@ export const WEB_CRAFT_RULE = def({
   summary:
     'The craft paragraph of a web run: native elements, states, 24 px targets, 16 px fields, motion, media.',
   words: {
-    'sketch.rules': (motionCapHeld = true) =>
+    // `once`: a web sketch, whose floors already say 16 px fields and a reduced-motion version of
+    // every animation, so its craft paragraph does not say them again (H5).
+    'sketch.rules': (motionCapHeld = true, once = false) =>
       `Use native elements (button, a, input, label) and label every control. Keep headings in
 order. Give every control hover, focus-visible, active and disabled styles, make every target at
-least 24 px, and keep inputs at 16 px or more on phones. Set color-scheme with the colors.
-Give every animation a reduced-motion path, ${motionCapHeld ? 'animate only transform and opacity, and' : 'and'} never use
+${
+  once
+    ? `least 24 px. Set color-scheme with the colors.
+${motionCapHeld ? 'Animate only transform and opacity, and never use' : 'Never use'}`
+    : `least 24 px, and keep inputs at 16 px or more on phones. Set color-scheme with the colors.
+Give every animation a reduced-motion path, ${motionCapHeld ? 'animate only transform and opacity, and' : 'and'} never use`
+}
 transition: all.
 Reserve the space of every image and video, never lazy-load the first image, and load only the
 font weights you use.`
   },
   usedIn: [BASE, LOCAL_RUN],
-  plan: 'D3, SP1'
+  plan: 'D3, SP1, H5'
 });
 
 export const LOCAL_PRIMITIVES = def({
@@ -565,10 +573,9 @@ export const RENDER_AND_STOP = def({
   id: 'render:look-and-stop',
   kind: 'other',
   summary: 'Look at the render once, fix everything in one batch, look again, and stop.',
+  // A web sketch is told this by its system prompt and its render tool (services/sketch/run), so
+  // its rules block does not say it again (H5).
   words: {
-    'sketch.rules': `When check_build passes, call render and look at both screenshots. Fix everything you see
-in one batch of writes, then check_build and render once more, and stop: a sketch gets two
-renders.`,
     'local.rules': (iteration: string) =>
       `When the iteration builds, run \`roughbook screenshot ${iteration}\` and look at
 the desktop and phone images it prints. Fix everything you see in one batch, then take the
@@ -576,6 +583,55 @@ screenshots once more, and stop.`
   },
   usedIn: [BASE],
   plan: 'D7'
+});
+
+/** Small counts as the loop's words say them. */
+const COUNTS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+const countInWords = (count: number) => COUNTS[count] ?? String(count);
+
+/** "a and b", "a, b and c": names in a sentence. */
+const nameList = (items: readonly string[]) =>
+  items.length < 2 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
+
+const WORK = 'services/sketch/run/work.ts';
+const WORK_TOOLS = 'services/sketch/run/workTools.ts';
+
+/**
+ * The sketch loop's tools in its own words: the system prompt counts and names the tools it is
+ * really offered, render's description carries the render count (said only there; the dev
+ * builder's first turn quotes it), and a call to a tool it does not have is told the tools.
+ */
+export const LOOP_TOOLS = def({
+  id: 'loop:tools',
+  kind: 'plumbing',
+  summary:
+    "The sketch loop's tools, counted from those offered; render's description says what it measures and the render count, said only there; an unknown tool's reply names the tools.",
+  words: {
+    'loop.system': (seeing: boolean, extras: readonly string[]) => {
+      const parts = [
+        'write_file writes one file of the sketch',
+        'check_build bundles it as its page loads it and reports every problem',
+        ...(seeing
+          ? [
+              'render shows you the built sketch in two screenshots, with what was measured on it, once check_build passes'
+            ]
+          : []),
+        ...(extras.length
+          ? [
+              `${nameList(extras)} ${extras.length === 1 ? 'does what its description says' : 'do what their descriptions say'}`
+            ]
+          : [])
+      ];
+      const count = 2 + (seeing ? 1 : 0) + extras.length;
+      return `You have ${countInWords(count)} tools: ${parts.slice(0, -1).join(', ')}, and ${parts.at(-1)}.`;
+    },
+    'loop.render': (renders: number, afterSendBack: number) =>
+      `Shows you the sketch as its page renders it: two screenshots, 1280 and 390 px wide, each up to two screens tall, and what was measured on them, in the words a reviewer will use on the finished sketch: sideways scroll, where the way in ends, pictures the edge cuts, text out of its box, overlaps, controls cut off, low contrast and text hidden at rest; at the first render, also whether using the way in changes the first screen. It builds the sketch first, so call it after check_build passes. A sketch gets ${countInWords(renders)} renders, and ${countInWords(afterSendBack)} more after a reviewer sends it back.`,
+    'loop.unknown': (name: string, tools: readonly string[]) =>
+      `There is no tool named ${name}. The tools are ${nameList(tools)}.`
+  },
+  usedIn: [WORK_TOOLS, WORK, 'utils/providers/sketch/local.ts'],
+  plan: 'H2'
 });
 
 export const SVG_DRAWING_RULE = def({
@@ -1018,9 +1074,9 @@ export const SKETCH_REDUCED_HOW = def({
   summary:
     "How a sketch does reduced motion (MotionConfig or the media query); a look's screen is at rest.",
   words: {
-    'sketch.constraints.firstScreen': `Nothing a person must read starts hidden: the first
-screen's content is at rest when it arrives, and motion runs when the way in is
-used. For reduced motion, wrap animations in Motion's MotionConfig with
+    // That nothing a person must read starts hidden is the floor's to say, so a look's sketch is
+    // told only how (H5).
+    'sketch.constraints.firstScreen': `For reduced motion, wrap animations in Motion's MotionConfig with
 reducedMotion="user", or use CSS @media (prefers-reduced-motion), rather than
 leaving out the animate prop.`,
     'sketch.constraints': `Entrance animations may start hidden as long as
@@ -1047,7 +1103,7 @@ export const SKETCH_CONSTRAINTS = def({
   id: 'sketch:constraints',
   kind: 'other',
   summary:
-    'A web sketch: its own folder, write_file, index.tsx, allowed imports, the same render twice, check_build.',
+    'A web sketch: its own folder, write_file, index.tsx, allowed imports, the same render twice.',
   words: {
     'sketch.constraints.copied': `The folder already holds a copy of the parent's files, shown at the end:
 write each file you change in full.
@@ -1073,9 +1129,7 @@ ${technique}
 A sketch is later pulled into the client's app, where it renders on the
 server first and then in the browser, so render the same thing in both: what
 it shows must not depend on useReducedMotion, window, matchMedia, Math.random
-or the date while rendering. ${motion}
-When the files are written, call check_build, fix every problem it reports,
-and call it again until it passes.${refining}`
+or the date while rendering. ${motion}${refining}`
   },
   usedIn: [COMPILER],
   checkedBy: ['check_build'],
@@ -1097,10 +1151,9 @@ values such as bg-[#f4efe6] where the defaults do not fit. A CSS file of the
 sketch, imported from its code, is plain CSS without Tailwind directives. Web
 fonts can come from Google Fonts only, with an @import of their CSS at the top
 of such a file.
-${FLOOR_SANDBOX['sketch.implementation']} Asset URLs in the context start with
+Asset URLs in the context start with
 /api/files/: use them exactly as written, and they load.
-Create a real, responsive implementation, not a description of one.
-When the build passes, end with a two-sentence summary of the design.`
+Create a real, responsive implementation, not a description of one.`
   },
   usedIn: [COMPILER]
 });
@@ -1724,10 +1777,11 @@ export const GENERATED_STILLS = def({
 export const ILLUSTRATION_RULE = def({
   id: 'media:illustration',
   kind: 'media',
-  summary: 'Pictures are inline-SVG illustrations in the named language, and no photo.',
+  summary:
+    'Pictures are inline-SVG illustrations in the named language, each recognisably its thing and never a plain shape in its place (LG1), and no photo.',
   words: {
     'look.imagery': (language: string, svgAvoided: boolean) =>
-      `Pictures are illustrations in this language, drawn as inline SVG: ${language || 'simple, flat drawings'}. Use no photo. An illustration is ${ILLUSTRATION}; ${
+      `Pictures are illustrations in this language, drawn as inline SVG: ${language || 'simple, flat drawings'}. Use no photo. Each drawing shows its named thing so a visitor knows it without the label: the thing's own outline and parts, drawn in several shapes and paths. A dot, ring, blob or plain shape is not a drawing of a thing; where a thing cannot be drawn so, show no picture of it. An illustration is ${ILLUSTRATION}; ${
         svgAvoided
           ? 'the project avoids SVG diagrams, so no drawing carries labelled information: no text inside the <svg>, and no nodes and connectors, axes or route.'
           : `${SVG_DIAGRAM} is an SVG diagram.`

@@ -41,6 +41,15 @@ export const MODEL_TELLS: ModelTell[] = TELL_ORDER.map(id => ({
 }));
 
 /**
+ * The tells a web sketch's rules still list (ROUGHBOOK-HARNESS-PLAN.md, H5). The owner's blind
+ * pairs preferred or tied the sketch prompt without the list in 5 of 6; but without it every
+ * agent first joined meta with middle dots, which check_build then flagged, so that one line is
+ * kept. The others stay house defaults: the detector, the critic and the local prompts still
+ * hold them.
+ */
+export const SKETCH_TELL_IDS: readonly string[] = ['middle-dot-meta'];
+
+/**
  * The tells every run is held to: all of them. An older caller may still pass a taste's
  * `tellsOff`; it is ignored.
  */
